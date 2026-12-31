@@ -1,0 +1,10 @@
+<resources>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:colorAccent">#006958</item>
+    </style>
+    <string name="capture">截屏记账</string>
+    <string name="new_entry">记一笔</string>
+    <string name="privacy">仅在主动点击磁贴时截屏一次，上传至你配置的服务器。不监听屏幕内容，不读取其他应用输入。随时可在这里关闭。</string>
+</resources>

@@ -1,0 +1,39 @@
+services:
+  api:
+    build: ./server
+    restart: unless-stopped
+    init: true
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      PUBLIC_ORIGIN: https://${DOMAIN:-localhost}
+      BASE_URL: ${BASE_URL:-}
+      API_KEY: ${API_KEY:-}
+      AI_FEN_PER_MILLION: ${AI_FEN_PER_MILLION:-}
+      MODEL_NAME: ${MODEL_NAME:-}
+      BACKUP_IMAGES: ${BACKUP_IMAGES:-true}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+      WEBHOOK_URL: ${WEBHOOK_URL:-}
+    ports:
+      - "127.0.0.1:${LOCAL_PORT:-3000}:3000"
+    volumes:
+      - ./data:/data
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:3000/readyz').then(r=>process.exit(r.ok?0:1))"]
+      interval: 10s
+      timeout: 4s
+      retries: 5
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    profiles: [https]
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    ports: ["80:80","443:443","443:443/udp"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/caddy:/data
+      - ./data/caddy-config:/config
