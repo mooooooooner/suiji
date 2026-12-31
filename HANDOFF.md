@@ -1,42 +1,66 @@
-# 随记 0.2.0 开发交接
+# 随记 · Android 界面改版与工资简记交接
 
 ## 1. 当前总目标与验收标准
 
-完成 [bookkeeping_prd.md](bookkeeping_prd.md) 第 8 节阶段一的个人自托管 Android 记账应用，验收要求为 30 张实图金额与类型准确率 ≥95%、重复提示率 100%、还款零误计消费、整月双节余与独立对账表差额 ¥0.00、断网连续三图重连无丢单、域名 MCP 和 App 数值一致。
-
-前次已确认单人、默认按发薪日、安卓非苹果华为、仅房租、无需房贷或信用账户精细追踪。发薪日暂用 10 号，可在 App 修改。兼容云端与本地模型，必须配置后才处理。现有 0.2.0 为可编译、可打包的开发预览。未连接用户服务器、域名、手机或真实模型，未发出真实账单。没有 Git 仓库，未提交、未推送。
+本轮按用户指示依次完成构建和回归、界面审计与细化、配套文档和打包。验收标准为工资默认只需到手金额与可选公积金合计、旧明细可编辑、现金与专户口径不变、深浅色及小屏关键流程可操作、前后端能保存读回，交付可核验的调试包与源码。**本地开发和自动化验证已完成，尚未做真机或生产验收。** 下一轮从第 4 节接手，勿重做旧阶段或替换旧包。
 
 ## 2. 已完成改动清单
 
-上一版基础为 Node.js 22、TypeScript、Express、SQLite WAL、官方 MCP SDK、Kotlin、Compose、WorkManager、Keystore。此次按 0.1.0 交接完成优先功能和主要补项。原始 agent.md 与 bookkeeping_prd.md 未改。
+工作区 `/workspace`，HEAD 为 `3ec4cb2`。本轮和上轮改动均在工作区，未提交或推送。以下 Android 主源文件前缀为 `android/app/src/main/java/cn/suiji/ledger/`，测试前缀为 `android/app/src/test/java/cn/suiji/ledger/`。
 
-- 根目录 README.md 更新升级、操作、口径与验证，新增 ACCEPTANCE.md 提供 30 图、断网、对账、域名和恢复验收记录表。.env.example、compose.yaml 增加可选 AI_FEN_PER_MILLION，每百万 Token 综合单价按整数分填写，默认不估算。
-- server/package.json、server/package-lock.json、server/src/api.ts、server/src/mcp.ts、android/app/build.gradle 升至 0.2.0，Android versionCode 2。
-- server/src/db.ts 的 Store 在事务内完成 schema 1 → 2，新增原图清理字段、请求内容摘要、通知关联、merchant_rules 和 pools。server/src/ledger.ts 的 replay 支持校验同一请求内容，revision、undoPosting 阻止旧通知撤销已改账单，syncRefundPeriods 支持跟随原消费月，exact 保护同平台不同支付单号。server/src/api.ts 的 buildApp 完成重试、新增与模板同事务、撤销、商户规则、批处理、标签及分类改名联动、专项、单图状态、通知过滤、运行记录和导出。
-- server/src/captures.ts 的 cleanImages、attachment 仅对已处理且无未决关联的满期图片留缩略图，默认永久保留。processNext 仅对相邻切片的有效同号折叠，无单号同额候选走 L3。accept 支持显式商户记忆和还款提示词。recoverCaptures 用于启动恢复，新增自动入账通知和失败消息。server/src/index.ts 先备份再清理。
-- server/src/reports.ts 的 report 支持跨期退款、待确认定期预测、跨页搜索、净支出与日期钻取、热力图、分项正余额结转、标签专项池，monitor 加专项阈值。普通交易省去对象重复复制并缓存账期边界。server/src/mcp.ts 的 sanitized 保留内部 UUID 引用，继续隐藏敏感字段，仍然只有 9 个只读工具。
-- 新增 server/test/workflows.test.ts 定向测试，server/reconcile.mjs 生成独立逐笔计算的模拟 Excel 对账表。server/test/core.test.ts、server/src/time.ts、server/src/recurring.ts、server/src/backup.ts、server/bench.mjs 延续原实现。
-- Android 路径以下以 android/app/src/main/java/cn/suiji/ledger/ 为前缀。MainActivity.kt 的 MainActivity/Book 加锁、通知路由、导出、提交和钻取状态。Network.kt 的 Api.export 流式写入、screenshot 采样预览。新增 Submission.kt 用 AtomicFile 和 Vault 按服务器加密保存未确认的完整提交。新增 Actions.kt 的 RetrySubmission、ExportLauncher、Screenshot、Privacy、Locked、NoticeHandler。Capture.kt 的 Queue.CaptureResult、deliver、notifyLedger 处理短时轮询、定期兜底、通知修改撤销、静音和隐私。新增 Policies.kt 及 android/app/src/test/java/cn/suiji/ledger/PoliciesTest.kt，android/app/src/main/AndroidManifest.xml 添加 USE_BIOMETRIC。
-- 同一 Kotlin 目录 Entry.kt 增加截图、商户记忆、跨月查原单和退款归属。Pages.kt、HistoryTools.kt（新增）提供日历热力图、累计与预算曲线、按维度钻取、账期组合搜索和批量操作。Plans.kt、Admin.kt（新增）提供结转、专项、分类标签与商户管理、运维、只读令牌天数。Money.kt 与原 MoneyTest.kt 保留。
-- 交付文件 artifacts/suiji-debug.apk、artifacts/suiji-server.tar.gz、artifacts/suiji-android-source.tar.gz、artifacts/suiji-reconciliation.xlsx 和 artifacts/SHA256SUMS，已复制至 /mnt/data，另附 README.md、ACCEPTANCE.md 与本文件。服务端包不含数据、依赖或密钥。Android 源码包包含 Gradle Wrapper。
+### 本轮完成
+
+| 路径 | 主要变化 |
+| --- | --- |
+| android/app/build.gradle、LedgerUiTest.kt | 仅测试依赖加入 Robolectric 4.14.1 与 Compose UI Test，包含 Android 资源。6 个模拟界面测试覆盖登录及错误、底部工资表单、批量取消、跨期预算、分类搜索及金额键盘、首页设置。 |
+| DesignTest.kt、PayDraftTest.kt | 2 个日夜配色及热力图对比度测试，2 个工资草稿、整数分、上限、原工资条及自定义字段回归。 |
+| Shell.kt、Plans.kt | Ledger 负责挂载 FormSheet，表单内切换工资模式时清除焦点并滚回顶部。PayDraft 保留旧明细零值及专户，检查明细实发上限。RuleForm 以旧 kind 判断计划类型，月薪默认从下一期或当前月的原发薪日调整，保留 API 的 day_of_month、tags、is_non_recurring 和结束日期。工资含公积金与独立公积金计划并存时双向提示。 |
+| Theme.kt、Components.kt、Access.kt、Pages.kt、HistoryTools.kt | StrokeWidth、Elevation、chartInk。修正输入框边界和禁用态，Heading、Line 适应大字，Pick 超过 8 项后用 ChoiceDialog 搜索。年度热力图按合成后的底色选黑字或白字。 |
+| Dashboard.kt、Landscape.kt | Period、AmountPair、FittedValue、Surplus 自适应宽度，显式显示统计选项，保留同账期展开状态。Budget 检查 meta.period_key，拒绝在错误月份显示或编辑旧预算。插画文字区域调整遮罩。 |
+| Entry.kt、Settings.kt | TypePicker 窄屏分行，手动归属月、均摊等收在记账口径，折叠后展示摘要。服务器记录与 MCP 路径为「账本设置 → 高级设置 · 运行记录与 MCP」。 |
+| server/test/workflows.test.ts | 新增真实回环 HTTP 测试，覆盖登录、创建、读回、调整工资条、混合格式拒绝、简记换版、导出核对历史版本。本轮没有更改服务端业务代码。 |
+| DESIGN.md、README.md、ACCEPTANCE.md、HANDOFF.md | 中文设计系统及审计、使用路径和升级顺序、已测与待测边界、当前交接。 |
+| artifacts/ui-preview/ | 单独存放 suiji-debug.apk、suiji-source.tar.gz、suiji-screens.tar.gz、preview.png、SHA256SUMS。源码包包含 Android、服务端、配置模板、部署文件及文档，排除构建缓存、签名和账本。副本位于 /mnt/data/suiji-ui/。artifacts 目录被 .gitignore 忽略，分享时需单独保留。 |
+
+### 上轮已完成，以下为沿用的改动基础
+
+| 文件 | 核心符号与变化 |
+| --- | --- |
+| Theme.kt（新增） | SuijiTheme、Space、Size、textScale、corners。日夜语义配色，主色 #006653 / #85E0BF，间距七档，触控 48 dp，主表单控件 56 dp，圆角 4/8/12/16/24 dp。Android SansSerif 配合等宽数字，字阶 12/16、14/20、16/24、18/28、20/28、24/32、28/36、32/40、36/44、40/48 sp。 |
+| Symbols.kt、Landscape.kt（新增） | Symbol、Glyph 使用 24 单位网格、1.8 圆头描边。Brand、Landscape 用 Compose Canvas 绘制原创山水，登录与节余卡共用。 |
+| Components.kt（新增） | Panel、Page、Heading、Line、Field、Selector、Pick、DateField、SwitchRow、Chips、PrimaryAction、Disclosure、ConfirmAction、EmptyState、NoticeLine。行级触控，选中态、确认弹窗、禁用与忙碌反馈，选项换行。 |
+| MainActivity.kt、Shell.kt（新增）、Access.kt（新增） | Book 加首页偏好、登录和刷新错误、加载视图标识，防止账期切换时把旧数字显示为新账期。Suiji、Ledger、LedgerNav、FormSheet 将记一笔移至底部中央，弹层可返回设置，切换表单重置滚动。Login、Locked 使用统一主题，HTTPS 输入校验、密码显隐、键盘提交。保留 FLAG_SECURE。 |
+| Dashboard.kt（新增） | Period、Surplus、Budget、Breakdown、SpendingDays 调用、Trend、FittedValue。首屏节余、收支、公积金入账、综合节余，点下方双金额行展开口径、预测和对比。预算优先，分项折叠，分布前五，账期与图表仍可钻取。 |
+| Pages.kt、HistoryTools.kt | Receipt、History、Inbox、Trash、Filters、BatchDialog、SpendingDays。工资与专户记录区分，搜索、空态、批量、截图队列精简，零张待同步不显示重试。日期选择器，金额平台标签可折叠。热力图与日柱调整触控面积。 |
+| Entry.kt、Money.kt | TypePicker、AmountPad、EntryForm、amountKey。支出/收入/退款常显，更多包含垫付/转账/还款。一个保存入口共用校验，避免同账户转账，限制金额表达式，日期与时间使用选择器，模板入账、删除、跳过需确认。商户、标签、记账口径等保留在详情。 |
+| Plans.kt | Plans、RuleForm、PayDraft、PayFields。新建计划默认工资，类型下拉。默认实际到手必填，公积金合计可空。可切换工资条明细，两种草稿分开。旧明细计划以到手与合计预填，金额未变则保留原工资条，简记改金额时提示新版本仅保留两项。账户、名称、工作日调整收在更多设置。 |
+| BudgetForm.kt、Settings.kt（新增） | 从 Plans.kt 拆出，预算只需总上限，储蓄目标可空，分项和结转折叠但保留原配置。HomeSettings 将预算、支出分布、趋势、每日支出和账户余额独立开关保存在本机。设置菜单按任务分层，PeriodSettings、CaptureSettings、TokenSettings、Accounts。 |
+| Admin.kt、Actions.kt | RemoveItem、Pools、Manage、Operations、Privacy、RetrySubmission 等统一交互，删除操作显式确认、读取失败可重试、导出对齐。 |
+| android/app/build.gradle | 删除不再使用的 material-icons-core 直接依赖，未改版本号。 |
+| android/app/src/main/res/drawable/mark.xml、android/app/src/main/res/drawable/capture.xml、android/app/src/main/res/values/app.xml、android/app/src/main/res/values-night/app.xml（新增夜间资源） | 启动标识、磁贴描边、启动背景和状态栏日夜适配。 |
+| android/app/src/test/java/cn/suiji/ledger/InputTest.kt（新增） | 键盘输入及 HTTPS 地址校验回归。 |
+| server/src/recurring.ts | salary 兼容两种明确互斥的结构，简记使用 take_home、fund_total、fund_account_id，原工资条使用 earnings、deductions、personal_fund、employer_fund。rule、fundAmount、tick 确保实发不再扣减，公积金只进专户，合计 0 不生成专户记录。 |
+| server/src/ledger.ts、server/src/reports.ts | 增加 nonnegativeMoney，修正原有 money.min(0) 实际仍拒绝 0 的 Zod 限制，用于公积金、工资条零项、储蓄目标及折扣。正数交易仍强制最少 1 分。 |
+| server/test/core.test.ts | 增加两项回归，覆盖旧工资条切换、零公积金、双节余、避免重复、待确认、预算零目标与非法金额。 |
 
 ## 3. 已运行验证与真实结果
 
-- 原版先复核 9/9。最终 cd server && npm run build && npm test 通过 18/18。包括本机模拟模型 HTTP multipart、还款、合并与撤销、备份恢复、三张合成图原请求重试及重开数据库恢复解析、180 天缩略图、长图连刷、商户、批处理回滚、结转专项、跨年提前发薪和跨期退款。没有测出任何真实截图准确率。
-- 临时 /tmp/suiji-verify.sh 曾用旧发布包创建版本 1 库，启动新版迁移，PRAGMA integrity_check 为 ok。使用临时 Caddy 内部证书和回环 HTTPS 地址，官方 SDK 读取全部 9 个工具，与 App 使用的同口径 REST 比较（去除刷新时间和隐私字段）均通过，模拟节余 18400 分、餐饮超 600 分、订阅 350 分。服务已关闭。初次代理早于 API 就绪出现 502，改为等待就绪。一次重复测试发现 UUID 长数字被隐藏，已修复并加入回归。脚本只用于本次演练，如复用需把输入改成 /tmp/suiji-server-0.1.0.tar.gz，artifacts 现在已是新版。
-- cd server && node bench.mjs 在 10 万笔分布 60 个月下，优化前年汇总 347/310 ms，优化后月度 26/23 ms、年度 199/169 ms，金额断言通过。仅为进程内默认现金汇总。使用 JDK 17 的 jar，运行 node reconcile.mjs ../artifacts/suiji-reconciliation.xlsx。模拟实发 ¥12,000.00、净支出 ¥6,095.01、现金节余 ¥5,904.99、综合节余 ¥7,804.99。独立读取 XLSX 的 6 个 XML 文件和 28 个公式并按逐笔系数复算，两项差额 0 分。没有在 Excel 人工重算。
-- cd android && . /tmp/android-env && gradle --no-daemon --max-workers=1 -Pkotlin.compiler.execution.strategy=in-process assembleDebug testDebugUnitTest --offline 最终 BUILD SUCCESSFUL，3 项 JVM 测试通过。SDK 35 apksigner verify --verbose --print-certs 验证 v2 签名且与旧版同证书。aapt 确认 cn.suiji.ledger、versionCode 2、最低 API 26、目标 35。APK SHA-256 为 9cd50966bbf8ae1d862cb227a45d145f5b7c5baf353cc9ffa28691d2fc0c437f。
-- /tmp/compose --profile https --env-file .env.example config -q 及 DOMAIN=ledger.example.com /tmp/caddy validate --config ./Caddyfile 通过。两份源码归档 tar -d 对照通过，artifacts 与 /mnt/data 两处 sha256sum -c SHA256SUMS 均通过。另在临时目录解包后复用工作区 node_modules 重编服务端，healthz、readyz 和版本 2 库均通过。无未解决的编译或单测失败。
+- 原环境和改动用 `pwd && ls -la /tmp/{env,build,preview,robo} /mnt/data && node /tmp/status.js` 核对。系统 git 不在 PATH，临时 /tmp/git/usr/bin/git 不可用，改用 isomorphic-git。android/gradlew.bat 原有行尾差异未动。
+- 先跑 `/tmp/build --offline assembleDebug testDebugUnitTest` 通过原 5 项。新增回归后运行 `/tmp/check assembleDebug testDebugUnitTest`，BUILD SUCCESSFUL，实跑日志 /tmp/assemble-before-preview.log，XML 位于 android/app/build/test-results/testDebugUnitTest，6 个测试类共 15 项、0 失败、0 跳过。预览后再次执行同一命令通过，测试命中缓存，日志 /tmp/last-check.log。SDK 提示 `WARNING: platform-tools package is not installed.`，没有 adb 真机测试。
+- `cd server && npm run build` 成功。分开执行 `GOMAXPROCS=2 npm test` 通过 21/21，日志 /tmp/server-final.log。REST 在临时数据库、127.0.0.1 随机端口测试。Android 端使用模拟 Book、Compose 与工资请求体回归，未将手机连到生产服务器。
+- 本轮曾遇到 `unable to create native thread` 与 `glib: Error creating thread: Resource temporarily unavailable`，原因是同时启动 Gradle 和图片测试触及 256 线程限制，串行后通过。混合工资结构 API 字段校验返回 422，已修正测试原先误写的 400。初次模拟登录后触发 `WorkManager is not initialized properly`，改为在登录后直接挂载 Ledger 与测试账本，隔离后台同步。弹层部分物理点按在 Robolectric 中不稳定，改测 Compose 的 OnClick 语义动作与可见性。未改应用安全标志。
+- `/tmp/preview-current` 在原生绘制模式下通过 2 个临时预览用例，日志 /tmp/preview-current.log，源文件 /tmp/current-tests/Preview.kt。Android 35、xhdpi，392 × 840 dp 和 320 × 568 dp 夜间 1.5 倍字号。取 Activity 和弹层窗口绘制，生成 16 张合成数据 PNG。预览曾同时匹配待确认徽标和键盘的「2」，已缩小选择范围。/tmp/contact.cjs 检查尺寸和像素变化并拼图。未做逐像素目视或真人可用性验收。
+- `apksigner verify --verbose --print-certs` 验证新版 v2 签名有效。包名 cn.suiji.ledger，版本 0.2.0，versionCode 2，minSdk 26，targetSdk 35。新证书 SHA-256 为 `49e43938508e3515f7f1487f62ffd24839ae5f973c59b9e2017b655be9c1c68a`，旧版为 `d85b4c72d12a6fce14ed3e46ebb05d2b5d886fd2a1d759a5c898e4e0d31eeff8`。旧版 4 项校验通过，保留不变。新版的文件摘要见独立目录 SHA256SUMS。
 
 ## 4. 未完成事项与下一步第一条指令
 
-1. 新会话首句为「阅读 HANDOFF.md 继续执行」。读本文件、agent.md、PRD、README、ACCEPTANCE.md 和上述关键源码、测试。先核对已有产物，不要重新实现本轮功能。
-2. 有真机、域名、Docker 或授权样本时按 ACCEPTANCE.md 开展实测。当前无 /dev/kvm、Docker 守护进程、真机、域名、真实模型或账单。剩余重点是 30 张实图、真机离线三图、应用锁和通知跨前后台、文件选择器、Excel 人工复核、部署恢复与公网域名 MCP。一律区分本机模拟与真实验收。
-3. 缺外部资源时继续做本地可验证项。优先补 Android 自动化测试与表单旋转/锁定后未提交草稿保存，验证截图结果过多、失败任务丢弃、手动与通知并发、未启用模型时队列管理，然后做完整看板性能与大数据导出压测、预算比例编辑器和更细的计划配置、年度图表。每轮更新文档与交付包。不要引入家庭账本或开放 MCP 写权限。
+1. 下次先读 agent.md、本文、DESIGN.md、README.md 和 ACCEPTANCE.md。运行 `(cd artifacts/ui-preview && sha256sum -c SHA256SUMS) && (cd artifacts && sha256sum -c SHA256SUMS)` 核对新旧包。若仅有源码，先用标准环境构建，不要把旧包当成本轮版本。
+2. 准备隔离的 HTTPS 测试服务和独立 Android 设备或模拟器。依 README 先备份、升级配套服务端，再用新版客户端按 ACCEPTANCE.md 复核工资新增、旧计划调整、专户重复提醒、账期切换失败、小屏输入法与手势。确认测试设备及签名安排之前不操作原机或真实账本。
+3. 后续按 ACCEPTANCE.md 实测应用锁、离线三图、系统分享与磁贴、通知、备份恢复和域名 MCP 对账。真实截图及模型评估必须另行取得用户授权和样本。没有真机或用户授权的部分留空，勿以模拟数据代替。
 
 ## 5. 关键约束与已排雷结论
 
-- 遵守根目录 agent.md 的 78–80 轮或 180K–200K 输入主动交接。未授权不要向外发送账单，不配置外部模型，不将任何模型密钥植入 APK。BASE_URL 和 MODEL_NAME 配好后会处理全部排队图片。HTTPS 单代理启用 TRUST_PROXY=true，临时内网证书只用于本机验证。
-- 发薪月以起始月份命名。金额整数分。未确认、删除、还款、转账、垫付及回款不得算作普通收支。公积金独立。改发薪日须先重算普通交易的 billing_period，再处理跟随原消费的退款。现金和均摊、预算和专项的口径见 README。
-- 升级先备份、先升级服务端，再升级手机。旧服务不支持新库，回滚须恢复旧快照。使用单实例，备份和导出为明文。已清理的原图仅可从保留它的旧快照恢复。应用锁只保护前台，后台同步保留。
-- 本环境线程约束紧，Gradle 与 npm 串行，JDK 17、SDK 35、Gradle 8.10.2。临时工具可能随环境重建丢失。Node 22 的 node:sqlite 实验性提示正常。chinese-days 使用默认导入，内置日历至 2026 年，后续年份核实调休，可用 workdays.json 覆盖。
+- 单人自托管，默认每月 10 日发薪，金额整数分。实发不二次扣税，公积金合计不推算双边比例，工资按 nominal 发薪月归属。未确认、删除、转账、还款、垫付和回款不计普通收支。简记工资需要先升级服务端，基于数据库版本 2 无新增迁移。旧客户端不能可靠编辑简记。版本号未变，请依配套源码和摘要识别。
+- **调试证书已变，不能原位覆盖旧安装。** 保留原应用和数据，不要直接卸载或清除。确认截图和手动请求全部同步、核账及备份之后再规划迁移。原位更新需要原签名密钥。本轮未找到旧密钥，任何密钥均未打包。
+- 不接触真实账单，不配置外部模型，不上传截图，不扩大 MCP 权限，不移除 FLAG_SECURE。上轮 /mnt/data 根目录旧预览已过时，以 /mnt/data/suiji-ui/ 为准。原 artifacts/suiji-debug.apk、旧源码包和原 SHA256SUMS 不含本次改版。
+- 临时环境可能丢失。当前 /tmp/env 配置 JDK 17、SDK 35、Gradle 8.10.2 和 /tmp/gradle-home。/tmp/check 使用 /tmp/init.gradle 和 /tmp/check.gradle，离线、单 worker、进程内编译，Robolectric 运行库在 /tmp/robo。/tmp/preview-current 使用临时测试源，未引入发布包。若环境重置，使用标准 JDK 17、SDK 35 和 Android Wrapper，按 README 下载依赖。不要把临时路径写入工程。服务端与 Android 的测试应在此环境串行运行。

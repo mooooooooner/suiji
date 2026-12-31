@@ -12,10 +12,9 @@ import java.time.Instant
 import java.time.format.DateTimeFormatter
 
 @Composable fun RemoveItem(b:Book,path:String,title:String) {
-    var confirm by remember(path){mutableStateOf(false)}
-    TextButton({
-        if(confirm)b.change { it.request(path,null,"DELETE") } else confirm=true
-    },enabled=!b.busy){Text(if(confirm)"确认删除$title" else "删除$title",color=Red)}
+    ConfirmAction("删除$title", "删除后无法恢复，请确认已不再使用。", !b.busy) {
+        b.change { it.request(path, null, "DELETE") }
+    }
 }
 
 @Composable fun Pools(b:Book) {
@@ -43,15 +42,17 @@ import java.time.format.DateTimeFormatter
     Field(start,"起始账期 YYYY-MM"){start=it}
     Field(end,"结束账期 YYYY-MM"){end=it}
     Field(limit,"专项总额（元）",KeyboardType.Decimal){limit=it}
-    Button({
+    val valid = name.isNotBlank() && tag.isNotBlank() && tag.none { it.isWhitespace() || it in ",，" } &&
+        (fen(limit) ?: 0) > 0 && start <= end &&
+        listOf(start, end).all { runCatching { java.time.YearMonth.parse(it) }.isSuccess }
+    PrimaryAction("新建专项", enabled = valid, busy = b.busy) {
         val data=obj("name" to name,"tag" to tag.trim(),"start_month" to start,"end_month" to end,"amount" to fen(limit))
         b.change { it.request("pools",data) }
-    },enabled=!b.busy&&name.isNotBlank()&&tag.isNotBlank()&&tag.none{it.isWhitespace()||it in ",，"}){
-        Text("新建专项")
     }
 }
 
 @Composable fun Manage(b:Book) {
+    Heading("分类与规则")
     val tables=linkedMapOf("categories" to "分类","tags" to "标签","templates" to "模板","merchant-rules" to "商户记忆")
     var table by remember {mutableStateOf("categories")}
     Chips(tables.values.toList(),tables.getValue(table)) { title->table=tables.entries.first{it.value==title}.key }
@@ -70,7 +71,7 @@ import java.time.format.DateTimeFormatter
                 Text(r.text("raw")+" · "+types[r.text("type")])
                 val cat=b.config.rows("categories").find {it.text("id")==r.text("category_id")}?.text("name")
                 Text("套用 "+r.text("merchant")+" · "+cat)
-                TextButton({b.change {it.request("merchant-rules/forget",r)}}){Text("忘记此规则")}
+                ConfirmAction("忘记此规则", "今后将不再自动套用这个商户的名称和分类。", !b.busy) { b.change { it.request("merchant-rules/forget",r) } }
             }
         } else {
             val label=tables.getValue(table)
@@ -88,10 +89,10 @@ import java.time.format.DateTimeFormatter
             if(editing) {
                 Field(name,label+"名称"){name=it}
                 if(table=="categories")Chips(b.config.rows(table).map{it.text("group_name")}.distinct(),group){group=it}
-                Button({
+                PrimaryAction("保存"+label, enabled=name.isNotBlank(), busy=b.busy) {
                     val data=obj("name" to name,"group_name" to group)
                     b.change {if(id.isBlank())it.request(table,data) else it.request("$table/$id",data,"PUT")}
-                },enabled=!b.busy&&name.isNotBlank()){Text("保存"+label)}
+                }
             }
             if(id.isNotEmpty())RemoveItem(b,"$table/$id",label)
         }
@@ -104,14 +105,19 @@ private fun localTime(iso:String) = if(iso.isBlank())"暂无" else
 @Composable fun Operations(b:Book) {
     var data by remember {mutableStateOf<JSONObject?>(null)}
     var error by remember {mutableStateOf(false)}
-    LaunchedEffect(Unit) {
+    var retry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(retry) {
         try{data=withContext(Dispatchers.IO){ b.api?.request("operations") }}
         catch(e:CancellationException){throw e}
         catch(_:Exception){error=true}
     }
     Text("服务器运行记录 · 北京时间",style=titleStyle)
     val v=data
-    if(v==null){Text(if(error)"读取失败，请重新打开" else "正在读取…");return}
+    if (v == null) {
+        if (error) EmptyState(Symbol.Alert, "读取失败") { TextButton({ error = false; retry++ }) { Text("重试") } }
+        else LinearProgressIndicator(Modifier.fillMaxWidth())
+        return
+    }
     Line("最近备份",localTime(v.optJSONObject("backup")?.text("at").orEmpty()))
     Text("截图任务",style=titleStyle)
     val state=mapOf("queued" to "待识别","parsing" to "识别中","done" to "完成","failed" to "失败")

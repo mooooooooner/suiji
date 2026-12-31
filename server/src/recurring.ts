@@ -3,18 +3,30 @@ import days from 'chinese-days'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Store, Problem, id, now } from './db.js'
-import { input, create, label, money } from './ledger.js'
+import { input, create, label, nonnegativeMoney, money } from './ledger.js'
 import { addDays, addMonths, day, localDate, start } from './time.js'
 
-const amounts = z.record(label, money.min(0))
-export const salary = z.object({
+const amounts = z.record(label, nonnegativeMoney)
+const payslip = z.strictObject({
   earnings: amounts,
   deductions: amounts.default({}),
-  personal_fund: money.min(0).default(0),
-  employer_fund: money.min(0).default(0),
+  personal_fund: nonnegativeMoney.default(0),
+  employer_fund: nonnegativeMoney.default(0),
   fund_account_id: label.default('fund'),
 })
+// A deposit total does not imply a particular employee/employer split.
+export const salary = z.union([
+  z.strictObject({
+    take_home: money,
+    fund_total: nonnegativeMoney.default(0),
+    fund_account_id: label.default('fund'),
+  }),
+  payslip,
+])
 const sum = (values: Record<string, number>) => Object.values(values).reduce((a, b) => a + b, 0)
+function fundAmount(profile: z.infer<typeof salary>) {
+  return 'fund_total' in profile ? profile.fund_total : profile.personal_fund + profile.employer_fund
+}
 export const rule = z
   .object({
     name: label,
@@ -36,13 +48,15 @@ export const rule = z
   })
   .transform((r) => {
     if (r.end_date && r.end_date < r.start_date) throw new Problem('结束日期早于开始日期')
-    if (r.kind === 'salary' && !r.salary) throw new Problem('需填写工资条')
+    if (r.kind === 'salary' && !r.salary) throw new Problem('请填写到手工资')
     const amount =
       r.kind === 'salary' && r.salary
-        ? sum(r.salary.earnings) - sum(r.salary.deductions) - r.salary.personal_fund
+        ? 'take_home' in r.salary
+          ? r.salary.take_home
+          : sum(r.salary.earnings) - sum(r.salary.deductions) - r.salary.personal_fund
         : r.amount
     if (!amount || amount <= 0) throw new Problem('实付或实发金额必须为正')
-    if (r.kind === 'salary' && r.salary) money.min(0).parse(r.salary.personal_fund + r.salary.employer_fund)
+    if (r.kind === 'salary' && r.salary) nonnegativeMoney.parse(fundAmount(r.salary))
     return { ...r, amount: money.parse(amount) }
   })
 export type Rule = z.infer<typeof rule>
@@ -158,7 +172,7 @@ export function tick(s: Store, today = localDate()) {
       }
       create(s, fields, extra)
       if (r.kind === 'salary' && r.salary) {
-        const fund = r.salary.personal_fund + r.salary.employer_fund
+        const fund = fundAmount(r.salary)
         if (fund)
           create(
             s,

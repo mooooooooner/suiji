@@ -8,7 +8,7 @@ import sharp from 'sharp'
 import { Store } from '../src/db.js'
 import { input, create, get, review, remove, restore, undoMerge } from '../src/ledger.js'
 import { setRule, rule, tick, shift } from '../src/recurring.js'
-import { report, monitor } from '../src/reports.js'
+import { report, monitor, budgetSchema } from '../src/reports.js'
 import { processNext, upload } from '../src/captures.js'
 import { snapshot } from '../src/backup.js'
 import { buildApp } from '../src/api.js'
@@ -427,4 +427,53 @@ test('HTTP multipart → 持久队列 → OpenAI 兼容接口 → 确认入账�
   assert.equal(summary(s).discounts, 199)
   assert.equal(s.one('SELECT tokens FROM ai_calls')!.tokens, 65)
   assert.equal(await processNext(s), false)
+})
+
+test('简记工资按两笔实际到账入账，调薪可从工资条切换，不回写旧账期', (t) => {
+  const s = setup(t)
+  const base = { name: '工资', category_id: '工资', kind: 'salary', account_id: 'bank', mode: 'auto_post' }
+  const old = {
+    earnings: { 基本: 950000 },
+    deductions: { 个税: 50000 },
+    personal_fund: 50000,
+    employer_fund: 30000,
+  }
+  const first = setRule(s, rule.parse({ ...base, start_date: '2026-03-10', salary: old }))
+  const simple = { take_home: 890012, fund_total: 72123 }
+  setRule(s, rule.parse({ ...base, start_date: '2026-04-10', salary: simple }), first.id)
+  setRule(s, rule.parse({ ...base, start_date: '2026-05-10', salary: { take_home: 880000 } }), first.id)
+  assert.equal(tick(s, '2026-05-10'), 3)
+  assert.equal(tick(s, '2026-05-10'), 0)
+  assert.equal(summary(s, '2026-03').cash_income, 850000)
+  assert.equal(summary(s, '2026-03').fund_income, 80000)
+  const april = summary(s)
+  assert.equal(april.cash_income, simple.take_home)
+  assert.equal(april.cash_surplus, simple.take_home)
+  assert.equal(april.fund_income, simple.fund_total)
+  assert.equal(april.comprehensive_surplus, simple.take_home + simple.fund_total)
+  assert.equal(report(s, 'query_transactions', { period_key: '2026-04' }).total, 2)
+  assert.equal(report(s, 'query_transactions', { period_key: '2026-05' }).total, 1)
+  assert.equal(summary(s, '2026-05').fund_income, 0)
+  for (const salary of [{ ...old, ...simple }, { ...simple, fund_total: -1 }, { take_home: 0 }])
+    assert.throws(() => rule.parse({ ...base, start_date: '2026-05-10', salary }))
+})
+
+test('简记允许不设储蓄目标和零公积金，金额上限与正数约束仍生效', (t) => {
+  const s = setup(t)
+  const base = {
+    name: '工资',
+    category_id: '工资',
+    kind: 'salary',
+    account_id: 'bank',
+    start_date: '2026-06-10',
+  }
+  setRule(s, rule.parse({ ...base, salary: { take_home: 100000, fund_total: 0 } }))
+  assert.equal(tick(s, '2026-06-10'), 1)
+  const { pending } = report(s, 'get_pending_and_anomalies', { month: '2026-06' })
+  assert.equal(pending.length, 1)
+  assert.equal(pending[0].amount, 100000)
+  assert.equal(summary(s, '2026-06').cash_income, 0)
+  assert.equal(budgetSchema.parse({ total: 100000, target: 0 }).target, 0)
+  assert.throws(() => budgetSchema.parse({ total: 0 }))
+  assert.throws(() => rule.parse({ ...base, salary: { take_home: 1000, fund_total: 1_000_000_000_001 } }))
 })

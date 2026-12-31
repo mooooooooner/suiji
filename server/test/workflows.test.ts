@@ -356,3 +356,63 @@ test('商户规则需显式开启，按原文和交易类型套用，未识别�
   assert.equal(await cleanImages(s, Date.now() + 182 * day), 1)
   assert.ok(existsSync(pathFor(s, next.capture_id)))
 })
+
+test('工资计划 REST 保存读回，调整明细和切换简记都保留历史版本', async (t) => {
+  const s = setup(t)
+  const { json, send } = await app(t, s)
+  const base = {
+    name: '工资',
+    kind: 'salary',
+    category_id: '工资',
+    account_id: 'bank',
+    interval: 1,
+    unit: 'month',
+    start_date: '2026-01-10',
+    shift: 'earlier',
+    mode: 'require_confirm',
+    amortize_months: 1,
+  }
+  const simple = { take_home: 1260001, fund_total: 180002, fund_account_id: 'fund' }
+  const slip = {
+    earnings: { 基本工资: 1300000, 全勤: 10000 },
+    deductions: { 个税: 8500, 其他扣款: 0 },
+    personal_fund: 50000,
+    employer_fund: 60000,
+    fund_account_id: 'fund',
+  }
+  async function read(id: string) {
+    const result = await json('reports/get_recurring_items', {})
+    const items = result.items.filter((r: { id: string }) => r.id === id)
+    assert.equal(items.length, 1)
+    return items[0]
+  }
+  const first = await json('rules', { ...base, salary: simple })
+  const saved = await read(first.id)
+  assert.deepEqual(saved.salary, simple)
+  assert.equal(saved.amount, simple.take_home)
+
+  const old = await json('rules', { ...base, salary: slip })
+  const before = await read(old.id)
+  assert.equal(before.amount, 1251500)
+  assert.deepEqual(before.salary, slip)
+  const path = 'rules/' + old.id + '/versions'
+  await json(path, { ...base, name: '调整计划', start_date: '2026-02-10', salary: before.salary })
+  assert.deepEqual((await read(old.id)).salary, slip)
+  const adjusted = { ...slip, personal_fund: 60000 }
+  await json(path, { ...base, start_date: '2026-03-10', salary: adjusted })
+  const changed = await read(old.id)
+  assert.equal(changed.amount, 1241500)
+  assert.deepEqual(changed.salary, adjusted)
+  const next = { ...base, start_date: '2026-04-10' }
+  assert.equal((await send(path, { ...next, salary: { ...simple, ...slip } })).status, 422)
+  await json(path, { ...next, salary: simple })
+  assert.deepEqual((await read(old.id)).salary, simple)
+  const { versions } = await json('export.json')
+  assert.deepEqual(
+    versions
+      .filter((v: { rule_id: string }) => v.rule_id === old.id)
+      .sort((a: { effective: string }, b: { effective: string }) => a.effective.localeCompare(b.effective))
+      .map((v: { body: { salary: unknown } }) => v.body.salary),
+    [slip, slip, adjusted, simple],
+  )
+})

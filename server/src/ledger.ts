@@ -2,7 +2,8 @@ import { z } from 'zod'
 import { Store, id, now, Problem, sha } from './db.js'
 import { boundary, localDate, period, month } from './time.js'
 
-export const money = z.number().int().min(1).max(1_000_000_000_000)
+export const nonnegativeMoney = z.number().int().min(0).max(1_000_000_000_000)
+export const money = nonnegativeMoney.min(1)
 export const label = z.string().trim().min(1).max(64)
 export const types = z.enum(['EXPENSE', 'INCOME', 'TRANSFER', 'REPAYMENT', 'REFUND', 'RECEIVABLE'])
 const order = z
@@ -26,7 +27,7 @@ export const input = z.object({
   tags: z.array(label).max(24).default([]),
   note: z.string().max(1000).default(''),
   original_amount: money.optional(),
-  discount_amount: money.min(0).optional(),
+  discount_amount: nonnegativeMoney.optional(),
   foreign_currency: z
     .string()
     .regex(/^[A-Z]{3}$/)

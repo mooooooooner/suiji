@@ -13,3 +13,26 @@ fun fen(text: String): Long? = runCatching {
 
 fun decimal(n: Long) = BigDecimal.valueOf(n, 2).toPlainString()
 fun yuan(n: Long) = String.format(Locale.CHINA, "¥%,.2f", BigDecimal.valueOf(n, 2))
+
+// Build only valid expression prefixes. A trailing operator or dot is still editable.
+fun amountKey(value: String, key: Char): String {
+    if (key == '清') return ""
+    if (key == '⌫') return value.dropLast(1)
+    val part = value.substringAfterLast('+').substringAfterLast('-')
+    val result = when {
+        key == '+' || key == '-' -> when {
+            value.isEmpty() || value.endsWith('.') -> value
+            part.isEmpty() -> value.dropLast(1) + key
+            else -> value + key
+        }
+        key == '.' -> when {
+            '.' in part -> value
+            part.isEmpty() -> value + "0."
+            else -> value + key
+        }
+        key !in '0'..'9' || part.substringAfter('.', "").length >= 2 -> value
+        part == "0" -> value.dropLast(1) + key
+        else -> value + key
+    }
+    return if (result.length <= 24) result else value
+}

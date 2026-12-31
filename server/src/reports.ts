@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { Store, now, Problem } from './db.js'
-import { type Entry, label, money, types } from './ledger.js'
+import { type Entry, label, nonnegativeMoney, money, types } from './ledger.js'
 import {
   addDays,
   addMonths,
@@ -76,7 +76,7 @@ export type Tool = keyof typeof schemas
 export const budgetSchema = z
   .object({
     total: money.optional(),
-    target: money.min(0).default(0),
+    target: nonnegativeMoney.default(0),
     income: money.optional(),
     limits: z.record(label, money).default({}),
     carry: z.array(label).max(100).default([]),

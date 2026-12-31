@@ -9,28 +9,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.*
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.*
-import androidx.compose.ui.unit.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.time.YearMonth
-import java.time.ZoneId
 
 class MainActivity : ComponentActivity() {
     private val vm by viewModels<Book>()
@@ -107,11 +91,14 @@ class Book(private val app: Application) : AndroidViewModel(app) {
     var editing by mutableStateOf<JSONObject?>(null)
     var origin by mutableStateOf<JSONObject?>(null)
     var period by mutableStateOf("")
+    var home by mutableStateOf(prefs().getStringSet("home",null)?.toSet() ?: homeSections.keys.toSet())
     var annual by mutableStateOf(false)
     var amortized by mutableStateOf(prefs().getBoolean("amortized",false))
     var exclude by mutableStateOf(false)
     var busy by mutableStateOf(false)
     var loading by mutableStateOf(false)
+    var loginError by mutableStateOf("")
+    var refreshError by mutableStateOf("")
     var message by mutableStateOf("")
     var config by mutableStateOf(obj())
     var reports by mutableStateOf<Map<String,JSONObject>>(emptyMap())
@@ -148,6 +135,9 @@ class Book(private val app: Application) : AndroidViewModel(app) {
     }
     var offset by mutableIntStateOf(0)
     private var fetch: Job? = null
+    private var loadedView by mutableStateOf<String?>(null)
+    private val viewKey get() = listOf(key, amortized, exclude, dimension, historyArgs(obj())).toString()
+    val matchesReport get() = loadedView == null || loadedView == viewKey
     val key get() = if (annual) period.take(4) else period
     fun prefs() = app.getSharedPreferences("ui",0)
     fun data(name: String) = reports[name] ?: obj()
@@ -177,11 +167,13 @@ class Book(private val app: Application) : AndroidViewModel(app) {
         Api.clear(app)
         notice=null;undo=null;locked=false;pendingSubmit=false;screenshot=""
         app.getSystemService(android.app.NotificationManager::class.java).cancelAll()
-        api=null; advances=emptyList(); reports=emptyMap(); captures=emptyList(); tokens=emptyList(); trash=emptyList()
+        api=null; loadedView=null; advances=emptyList(); reports=emptyMap(); captures=emptyList(); tokens=emptyList(); trash=emptyList()
+        refreshError="";loginError="";message=""
         clearFilter();token=""; period=""; config=obj(); editing=null; origin=null; modal=""; tab=0; loading=false
     }
     fun login(server: String, password: String) {
         if (busy) return
+        loginError=""
         busy=true
         viewModelScope.launch {
             try {
@@ -191,7 +183,11 @@ class Book(private val app: Application) : AndroidViewModel(app) {
                 Queue.resume(app)
                 importShared()
                 refresh()
-            } catch(e: Exception) { fail(e) } finally { busy=false }
+            } catch(e: Exception) {
+                fail(e)
+                loginError=message
+                message=""
+            } finally { busy=false }
         }
     }
     fun unlock() {
@@ -279,12 +275,14 @@ class Book(private val app: Application) : AndroidViewModel(app) {
     fun refresh() {
         val client=api ?: return
         fetch?.cancel()
+        refreshError=""
         loading=true
         fetch=viewModelScope.launch {
             try {
                 val settings=withContext(Dispatchers.IO) { client.request("bootstrap") }
                 config=settings
                 if (period.isEmpty()) period=settings.text("current_period")
+                val requestView=viewKey
                 val args=obj("period_key" to key,"amortized" to amortized,"exclude_non_recurring" to exclude)
                 val month=obj("month" to period)
                 val requests=mapOf(
@@ -302,10 +300,19 @@ class Book(private val app: Application) : AndroidViewModel(app) {
                 val keys=async(Dispatchers.IO) { client.list("tokens") }
                 val outstanding=async(Dispatchers.IO) { client.request("advances").rows("items") }
                 val deleted=async(Dispatchers.IO) { client.list("trash") }
-                reports=next.awaitAll().toMap()
-                captures=files.await();tokens=keys.await();trash=deleted.await();advances=outstanding.await()
+                val results = next.awaitAll().toMap()
+                val images = files.await()
+                val access = keys.await()
+                val removed = deleted.await()
+                val unpaid = outstanding.await()
+                loadedView=requestView
+                reports=results
+                captures=images;tokens=access;trash=removed;advances=unpaid
                 }
-            } catch(e: Exception) { fail(e) } finally { if (isActive) loading=false }
+            } catch(e: Exception) {
+                fail(e)
+                if(api!=null) { refreshError=message;message="" }
+            } finally { if (isActive) loading=false }
         }
     }
     fun move(delta: Long) {
@@ -313,128 +320,5 @@ class Book(private val app: Application) : AndroidViewModel(app) {
         period=YearMonth.parse(period).plusMonths(if (annual) delta*12 else delta).toString()
         if(filterType=="day")filter=""
         offset=0;refresh()
-    }
-}
-val Green=Color(0xff006958)
-val Lime=Color(0xffd4f89d)
-val Red=Color(0xffce553e)
-val muted @Composable get()=MaterialTheme.colorScheme.onSurfaceVariant
-val numeric=FontFamily.Monospace
-val titleStyle @Composable get()=MaterialTheme.typography.titleMedium.copy(fontWeight=FontWeight.Bold)
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable fun Suiji(b: Book) {
-    val dark=isSystemInDarkTheme()
-    val colors=if (dark) darkColorScheme(primary=Color(0xff83ddbf),background=Color(0xff111917),surface=Color(0xff1d2926),secondaryContainer=Green)
-        else lightColorScheme(primary=Green,background=Color(0xfff3f6f3),surface=Color.White,
-            secondaryContainer=Color(0xffd9ede5),onSecondaryContainer=Green,onSurface=Color(0xff132e28))
-    MaterialTheme(colorScheme=colors) {
-        val c=LocalContext.current
-        LaunchedEffect(b.message) { if (b.message.isNotBlank()) { c.tip(b.message); b.message="" } }
-        if (b.api==null) { Login(b); return@MaterialTheme }
-        ExportLauncher(b)
-        if (b.locked) { Locked(b);return@MaterialTheme }
-        NoticeHandler(b)
-        if(b.screenshot.isNotEmpty()) Screenshot(b)
-        val feedback=remember {SnackbarHostState()}
-        LaunchedEffect(b.undo) {
-            val post=b.undo ?: return@LaunchedEffect
-            if(feedback.showSnackbar("已记账","撤销",duration=SnackbarDuration.Long)==SnackbarResult.ActionPerformed)
-                b.undoPosting(post)
-            if(b.undo==post)b.undo=null
-        }
-        LaunchedEffect(Unit) { Queue.resume(c) }
-        val names=listOf("概览","账单","待确认","计划")
-        val icons=listOf(Icons.Default.Home,Icons.AutoMirrored.Filled.List,Icons.Default.Email,Icons.Default.DateRange)
-        val pending=b.data("get_pending_and_anomalies").rows("pending").size
-        Scaffold(
-            snackbarHost={SnackbarHost(feedback)},
-            topBar={
-                Column {
-                    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal=20.dp,vertical=6.dp),
-                        verticalAlignment=Alignment.CenterVertically) {
-                        Text(if (b.tab==0) "随记" else names[b.tab],style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
-                        Spacer(Modifier.weight(1f))
-                        IconButton(onClick=b::refresh) { Icon(Icons.Default.Refresh,"刷新") }
-                        IconButton(onClick={b.modal="settings"}) { Icon(Icons.Default.Settings,"设置") }
-                    }
-                    if(b.pendingSubmit && b.modal.isEmpty()) RetrySubmission(b)
-                    if (b.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
-            },
-            floatingActionButton={
-                if (b.tab < 2) ExtendedFloatingActionButton(onClick={b.entry()},containerColor=Green,contentColor=Color.White) {
-                    Icon(Icons.Default.Add,null);Text("记一笔")
-                }
-            },
-            bottomBar={
-                NavigationBar(containerColor=colors.surface) {
-                    names.forEachIndexed { i,n ->
-                        NavigationBarItem(b.tab==i,onClick={b.tab=i;if (i==2) b.refresh()},icon={
-                            BadgedBox(badge={ if (i==2&&pending>0) Badge { Text("$pending") } }) { Icon(icons[i],n) }
-                        },label={Text(n)})
-                    }
-                }
-            }
-        ) { padding ->
-            Box(Modifier.padding(padding).fillMaxSize()) {
-                if (b.config.length()==0) TextButton(b::refresh,Modifier.align(Alignment.Center)) { Text(if (b.loading) "正在读取账本…" else "重新连接") }
-                else when (b.tab) { 0 -> Dashboard(b);1 -> History(b);2 -> Inbox(b);else -> Plans(b) }
-            }
-        }
-        if (b.modal.isNotEmpty() && b.config.length()>0) {
-            ModalBottomSheet(onDismissRequest={if(!b.busy)b.close()}, sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
-                Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
-                    .padding(start=20.dp,end=20.dp,bottom=28.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                    when (b.modal) {
-                        "settings" -> Settings(b)
-                        "new" -> key(b.editing?.text("id")) { if (b.pendingSubmit) RetrySubmission(b) else EntryForm(b) }
-                        "budget" -> BudgetForm(b)
-                        "rule" -> RuleForm(b)
-                        "trash" -> Trash(b)
-                        "accounts" -> Accounts(b)
-                        "manage" -> Manage(b)
-                        "pools" -> Pools(b)
-                        "ops" -> Operations(b)
-                        "filters" -> Filters(b)
-                    }
-                }
-            }
-        }
-    }
-}
-@Composable fun Login(b: Book) {
-    var url by remember { mutableStateOf(b.prefs().getString("server","https://").orEmpty()) }
-    var password by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()
-        .imePadding().verticalScroll(rememberScrollState()).padding(28.dp),verticalArrangement=Arrangement.spacedBy(18.dp)) {
-        Spacer(Modifier.height(56.dp))
-        Surface(shape=RoundedCornerShape(22.dp),color=Green) {
-            Text("随记",modifier=Modifier.padding(20.dp),color=Lime,fontSize=26.sp,fontWeight=FontWeight.Bold)
-        }
-        Text("连接你的私人账本",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
-        Text("输入自托管服务器的 HTTPS 地址和登录密码。",color=muted)
-        Field(url,"服务器地址",KeyboardType.Uri){url=it}
-        OutlinedTextField(value=password,onValueChange={password=it},label={Text("登录密码")},singleLine=true,
-            modifier=Modifier.fillMaxWidth(),visualTransformation=PasswordVisualTransformation(),
-            keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password))
-        Button({b.login(url,password)},Modifier.fillMaxWidth().height(54.dp),enabled=!b.busy&&password.isNotEmpty()) {
-            Text(if(b.busy)"正在连接…" else "打开账本")
-        }
-        if(b.shared.isNotEmpty()) Text("登录后将导入分享的 ${b.shared.size} 张截图",color=muted)
-    }
-}
-@Composable fun Field(value:String,label:String,type:KeyboardType=KeyboardType.Text,onChange:(String)->Unit) {
-    OutlinedTextField(value,onChange,Modifier.fillMaxWidth(),singleLine=true,label={Text(label)},
-        shape=RoundedCornerShape(14.dp),keyboardOptions=KeyboardOptions(keyboardType=type))
-}
-@Composable fun Chips(values:List<String>,selected:String,choose:(String)->Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        values.forEach { name -> FilterChip(name==selected,{choose(name)},{Text(name)}) }
-    }
-}
-@Composable fun SwitchRow(text:String,value:Boolean,onChange:(Boolean)->Unit) {
-    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-        Text(text,Modifier.weight(1f));Switch(value,onChange)
     }
 }

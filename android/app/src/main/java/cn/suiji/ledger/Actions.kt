@@ -15,7 +15,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.*
@@ -47,25 +46,13 @@ data class Notice(val id:String,val revision:String?)
     }
 }
 
-@Composable fun Locked(b:Book) {
-    val activity=LocalContext.current as MainActivity
-    Surface(Modifier.fillMaxSize()) {
-        Column(Modifier.safeDrawingPadding().padding(32.dp),verticalArrangement=Arrangement.Center) {
-            Text("随记 · 账本已锁定",style=MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.height(28.dp))
-            if(Build.VERSION.SDK_INT>=28) Button({activity.authenticate(true)},Modifier.fillMaxWidth()) {Text("指纹或面容解锁")}
-            OutlinedButton({activity.authenticate(false)},Modifier.fillMaxWidth()) {Text("用手机锁屏密码解锁")}
-            TextButton({b.signOut()}) {Text("清除本机登录，重新输入账本密码")}
-        }
-    }
-}
-
+@OptIn(ExperimentalLayoutApi::class)
 @Composable fun RetrySubmission(b:Book) {
     var ask by remember {mutableStateOf(false)}
     Surface(color=MaterialTheme.colorScheme.secondaryContainer,shape=MaterialTheme.shapes.medium) {
-        Column(Modifier.fillMaxWidth().padding(12.dp)) {
-            Text("上一笔提交结果未知。重试会发送同一笔内容，可先到账单核对。")
-            Row {
+        Column(Modifier.fillMaxWidth().padding(Space.s12)) {
+            Text("上一笔尚未确认。可先核对账单，重试会沿用原提交。")
+            FlowRow {
                 TextButton({b.submit()},enabled=!b.busy){Text("重试原提交")}
                 TextButton({ask=true},enabled=!b.busy){Text("清除本机重试记录")}
             }
@@ -111,12 +98,12 @@ data class Notice(val id:String,val revision:String?)
             if(it)c.getSystemService(android.app.NotificationManager::class.java).cancelAll()
         }
     }
-    Text("应用锁保护前台账本，锁定后仍会同步截图。开启后通知隐藏金额和商户。",color=muted)
+    Text("开启后通知隐藏金额和商户。锁定期间仍会同步截图。",color=muted,style=fonts.bodyMedium)
     Text("导出账本",style=titleStyle)
     Text("JSON 含完整账本、回收站和审计记录，CSV 含未删除的交易，金额为分。两种文件均未加密，请保存在可信位置。",color=muted)
-    Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-        OutlinedButton({b.exportFormat="json"}){Text("导出 JSON")}
-        OutlinedButton({b.exportFormat="csv"}){Text("导出 CSV")}
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(Space.s12)) {
+        OutlinedButton({b.exportFormat="json"},Modifier.weight(1f),shape=cornersUi.medium){Text("导出 JSON")}
+        OutlinedButton({b.exportFormat="csv"},Modifier.weight(1f),shape=cornersUi.medium){Text("导出 CSV")}
     }
     val active=b.config.getJSONObject("settings").optInt("image_retention_days")>0
     var ask by remember {mutableStateOf(false)}
@@ -147,7 +134,7 @@ data class Notice(val id:String,val revision:String?)
     Dialog(onDismissRequest={b.screenshot=""},properties=DialogProperties(usePlatformDefaultWidth=false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding()) {
-                Row(Modifier.padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically) {
+                Row(Modifier.padding(horizontal=Space.s16),verticalAlignment=Alignment.CenterVertically) {
                     Text(label,Modifier.weight(1f))
                     TextButton({b.screenshot=""}) {Text("关闭")}
                 }
